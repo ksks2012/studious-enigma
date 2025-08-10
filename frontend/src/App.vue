@@ -1,47 +1,65 @@
-<script setup>
-import HelloWorld from './components/HelloWorld.vue'
-import TheWelcome from './components/TheWelcome.vue'
-</script>
-
 <template>
-  <header>
-    <img alt="Vue logo" class="logo" src="./assets/logo.svg" width="125" height="125" />
-
-    <div class="wrapper">
-      <HelloWorld msg="You did it!" />
+  <div>
+    <h1>Taipei City Shadow Route Planner</h1>
+    <div>
+      <input v-model="start" placeholder="Start (e.g.: Taipei 101)" />
+      <input v-model="end" placeholder="End (e.g.: Taipei Main Station)" />
+      <button @click="getRoute">Calculate Route</button>
     </div>
-  </header>
-
-  <main>
-    <TheWelcome />
-  </main>
+    <div id="map" style="height: 500px;"></div>
+    <p v-if="result">Shade Coverage: {{ result.shade_score }}</p>
+  </div>
 </template>
 
-<style scoped>
-header {
-  line-height: 1.5;
-}
+<script>
+import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
+import axios from 'axios';
 
-.logo {
-  display: block;
-  margin: 0 auto 2rem;
-}
+export default {
+  data() {
+    return {
+      start: '',
+      end: '',
+      result: null,
+      map: null,
+      routeLayer: null
+    };
+  },
+  mounted() {
+    // Initialize map
+    this.map = L.map('map').setView([25.033, 121.565], 13);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(this.map);
+  },
+  methods: {
+    async getRoute() {
+      // Simplified: Assume direct input of coordinates, actually need Nominatim API to convert address
+      const startCoords = [25.033, 121.565]; // Taipei 101
+      const endCoords = [25.047, 121.517];   // Taipei Main Station
+      try {
+        const response = await axios.post('http://localhost:8000/route', {
+          start: startCoords,
+          end: endCoords
+        });
+        this.result = response.data;
 
-@media (min-width: 1024px) {
-  header {
-    display: flex;
-    place-items: center;
-    padding-right: calc(var(--section-gap) / 2);
+        // Draw route (assume path is a sequence of coordinates)
+        if (this.routeLayer) this.map.removeLayer(this.routeLayer);
+        this.routeLayer = L.polyline([startCoords, endCoords], { color: 'green' }).addTo(this.map);
+        this.map.fitBounds(this.routeLayer.getBounds());
+      } catch (error) {
+        console.error('Error fetching route:', error);
+      }
+    }
   }
+};
+</script>
 
-  .logo {
-    margin: 0 2rem 0 0;
-  }
-
-  header .wrapper {
-    display: flex;
-    place-items: flex-start;
-    flex-wrap: wrap;
-  }
+<style>
+/* Fix Leaflet icon issue */
+.leaflet-marker-icon, .leaflet-marker-shadow {
+  background-image: url('https://unpkg.com/leaflet@1.9.3/dist/images/marker-icon.png');
 }
 </style>
