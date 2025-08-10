@@ -7,7 +7,7 @@
       <button @click="getRoute">Calculate Route</button>
     </div>
     <div id="map" style="height: 500px;"></div>
-    <p v-if="result">Shade Coverage: {{ result.shade_score }}</p>
+    <p v-if="result">Shade Coverage: {{ (result.shade_score * 100).toFixed(2) }}%</p>
   </div>
 </template>
 
@@ -47,10 +47,17 @@ export default {
 
         // Draw route (assume path is a sequence of coordinates)
         if (this.routeLayer) this.map.removeLayer(this.routeLayer);
-        this.routeLayer = L.polyline([startCoords, endCoords], { color: 'green' }).addTo(this.map);
-        this.map.fitBounds(this.routeLayer.getBounds());
+
+        // Draw new route from coordinates
+        if (this.result.path) {
+          this.routeLayer = L.polyline(this.result.path, { color: 'green', weight: 5 }).addTo(this.map);
+          this.map.fitBounds(this.routeLayer.getBounds());
+        } else {
+          alert('No route found');
+        }
       } catch (error) {
         console.error('Error fetching route:', error);
+        alert('Failed to fetch route');
       }
     }
   }
@@ -58,7 +65,7 @@ export default {
 </script>
 
 <style>
-/* Fix Leaflet icon issue */
+/* Fix Leaflet marker icon */
 .leaflet-marker-icon, .leaflet-marker-shadow {
   background-image: url('https://unpkg.com/leaflet@1.9.3/dist/images/marker-icon.png');
 }
