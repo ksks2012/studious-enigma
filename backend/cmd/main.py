@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import networkx as nx
 import httpx
-import json
+import polyline
 
 app = FastAPI()
 
@@ -32,26 +32,43 @@ shade_data = {
 
 @app.post("/route")
 async def get_shade_route(request: RouteRequest):
-    # Call OSRM to get route candidates
+    # Call OSRM for route candidates
     async with httpx.AsyncClient() as client:
-        osrm_url = f"http://router.project-osrm.org/route/v1/foot/{request.start[1]},{request.start[0]};{request.end[1]},{request.end[0]}?alternatives=2"
+        osrm_url = f"http://router.project-osrm.org/route/v1/foot/{request.start[1]},{request.start[0]};{request.end[1]},{request.end[0]}?alternatives=2&geometries=polyline"
         response = await client.get(osrm_url)
         routes = response.json().get("routes", [])
 
-    # Build graph
+    # Build graph and calculate shade scores
     G = nx.Graph()
-    for route in routes:
-        # Simplified: assume route is a sequence of nodes
-        nodes = route["legs"][0]["steps"]  # Actually need to parse OSRM geometry
-        for i in range(len(nodes)-1):
-            node1, node2 = f"node_{i}", f"node_{i+1}"
-            # Lookup shade score, default 0.2
-            shade = shade_data.get((node1, node2), 0.2)
-            G.add_edge(node1, node2, weight=1 - shade)  # Low shade = high cost
+    best_route = None
+    best_shade_score = -1
+    best_coordinates = []
 
-    # Find optimal path
-    try:
-        path = nx.dijkstra_path(G, "node_0", f"node_{len(nodes)-1}", weight="weight")
-        return {"path": path, "shade_score": sum(1 - G[path[i]][path[i+1]]["weight"] for i in range(len(path)-1))}
-    except:
-        return {"error": "No path found"}
+    for route in routes:
+        # Decode polyline to coordinates
+        coords = polyline.decode(route["geometry"])  # List of (lat, lon)
+        total_shade = 0
+        # Simplified: Assign shade scores to segments (replace with real data)
+        for i in range(len(coords) - 1):
+            node1, node2 = f"node_{i}", f"node_{i+1}"
+            shade = shade_data.get((node1, node2), 0.2)  # Default shade
+            G.add_edge(node1, node2, weight=1 - shade)
+            total_shade += shade
+
+        # Find path with max shade
+        try:
+            path = nx.dijkstra_path(G, "node_0", f"node_{len(coords)-1}", weight="weight")
+            shade_score = sum(1 - G[path[i]][path[i+1]]["weight"] for i in range(len(path)-1))
+            if shade_score > best_shade_score:
+                best_shade_score = shade_score
+                best_route = path
+                best_coordinates = coords  # Use full coordinate list
+        except:
+            continue
+
+    if best_route:
+        return {
+            "path": best_coordinates,  # Return lat/lon list for Leaflet
+            "shade_score": best_shade_score
+        }
+    return {"error": "No path found"}
