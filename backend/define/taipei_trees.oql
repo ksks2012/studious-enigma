@@ -1,0 +1,6 @@
+[out:json];
+area[name="臺北市"]->.taipei;
+(
+  node["natural"="tree"](area.taipei);
+);
+out geom;

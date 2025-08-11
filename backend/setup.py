@@ -12,6 +12,7 @@ setup(name="studious-enigma",
             "fastapi>=0.116.1, <=1.0.0",
             "networkx>=3.1, <=4.0.0",
             "uvicorn>=0.35.0, <=1.0.0",
+            "geopandas>=1.1.1, <=2.0.0",
         ],
 		entry_points={
 		},

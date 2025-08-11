@@ -1,0 +1,6 @@
+[out:json];
+area[name="臺北市"]->.taipei;
+(
+  way["highway"~"pedestrian|footway|residential|secondary|tertiary"](area.taipei);
+);
+out geom;
