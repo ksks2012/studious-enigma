@@ -1,33 +1,38 @@
 import geopandas as gpd
 import json
 
-def generate_shade_scores():
-    # Read data (assuming GeoJSONs are already downloaded)
+# Load data
+try:
     trees = gpd.read_file("./var/taipei_trees.geojson")
     roads = gpd.read_file("./var/taipei_roads.geojson")
+except FileNotFoundError as e:
+    print(f"Error: {e}. Please ensure taipei_trees.geojson and taipei_roads.geojson exist.")
+    exit(1)
 
-    # Ensure coordinate systems are consistent (WGS84: EPSG:4326)
-    trees = trees.to_crs(epsg=4326)
-    roads = roads.to_crs(epsg=4326)
+# Ensure CRS is WGS84 (EPSG:4326)
+trees = trees.to_crs(epsg=4326)
+roads = roads.to_crs(epsg=4326)
 
-    # Create a 10-meter buffer around trees (simulate shade area)
-    trees_buffer = trees.buffer(10 / 111000)  # 10m to degrees (approx. 1 degree = 111km)
+# Filter pedestrian-friendly roads
+valid_highways = ["pedestrian", "footway", "residential", "secondary", "tertiary"]
+roads = roads[roads["highway"].isin(valid_highways)]
 
-    # Calculate shade score for each road
-    shade_scores = {}
-    for idx, road in roads.iterrows():
-        road_id = road.get("id", f"road_{idx}")  # OSM way ID or custom
-        # Calculate intersection between road and tree shade buffer
-        intersection = trees_buffer.intersection(road.geometry)
-        # Shade score = intersection length / road length (range 0 to 1)
-        shade = intersection.length.sum() / road.geometry.length if road.geometry.length > 0 else 0.2
-        shade_scores[road_id] = min(max(shade, 0.2), 1.0)  # Clamp to [0.2, 1.0]
+# Create 30m buffer for trees
+trees_buffer = trees.buffer(30 / 111000)  # 30m buffer
 
-    # Save as JSON for backend use
-    with open("shade_scores.json", "w") as f:
-        json.dump(shade_scores, f)
+# Calculate shade scores
+shade_scores = {}
+for idx, road in roads.iterrows():
+    way_id = str(road.get("id", f"road_{idx}")).replace("way/", "")  # Remove way/ prefix
+    intersection = trees_buffer.intersection(road.geometry)
+    shade = intersection.length.sum() / road.geometry.length if road.geometry.length > 0 else 0.2
+    # Higher default for pedestrian/footway or park-related roads
+    base_shade = 0.6 if road.get("highway") in ["pedestrian", "footway"] or "park" in (road.get("name") or "").lower() else 0.3
+    shade_scores[way_id] = min(max(shade, base_shade), 1.0)
+    print(f"Road {way_id}: shade={shade_scores[way_id]}")
 
-    print("Shade scores generated:", shade_scores)
+# Save to JSON
+with open("shade_scores.json", "w") as f:
+    json.dump(shade_scores, f)
 
-if __name__ == "__main__":
-    generate_shade_scores()
+print(f"Generated {len(shade_scores)} shade scores")
