@@ -46,8 +46,75 @@ except FileNotFoundError as e:
 
 # Input model
 class RouteRequest(BaseModel):
-    start: list[float]  # [lat, lon]
-    end: list[float]    # [lat, lon]
+    start: list[float] | str  # [lat, lon] or place name
+    end: list[float] | str    # [lat, lon] or place name
+
+async def geocode_location(location):
+    """
+    Convert place name to coordinates using predefined locations or Nominatim geocoding
+    """
+    if isinstance(location, list) and len(location) == 2:
+        # Already coordinates
+        return location
+    
+    if isinstance(location, str):
+        # Predefined locations for common places in Taipei
+        predefined_locations = {
+            "台北車站": [25.0477, 121.5171],
+            "台北101": [25.0337, 121.5645],
+            "西門町": [25.0418, 121.5063],
+            "信義區": [25.0330, 121.5696],
+            "中正區": [25.0330, 121.5190],
+            "大安區": [25.0267, 121.5436],
+            "taipei main station": [25.0477, 121.5171],
+            "taipei 101": [25.0337, 121.5645],
+            "ximending": [25.0418, 121.5063],
+            "xinyi district": [25.0330, 121.5696],
+            "zhongzheng district": [25.0330, 121.5190],
+            "da'an district": [25.0267, 121.5436],
+        }
+        
+        # Check predefined locations first
+        location_lower = location.lower().strip()
+        if location_lower in predefined_locations:
+            coords = predefined_locations[location_lower]
+            logger.info(f"Found predefined location '{location}' at {coords}")
+            return coords
+        
+        # Try Nominatim for other locations
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                nominatim_url = "https://nominatim.openstreetmap.org/search"
+                params = {
+                    "q": f"{location}, Taipei, Taiwan",
+                    "format": "json",
+                    "limit": 1,
+                    "bounded": 1,
+                    "viewbox": "121.4,25.1,121.7,24.9"
+                }
+                
+                headers = {
+                    "User-Agent": "Shadower-Route-App/1.0"
+                }
+                
+                response = await client.get(nominatim_url, params=params, headers=headers)
+                response.raise_for_status()
+                data = response.json()
+                
+                if data:
+                    lat = float(data[0]["lat"])
+                    lon = float(data[0]["lon"])
+                    logger.info(f"Geocoded '{location}' to [{lat}, {lon}]")
+                    return [lat, lon]
+                else:
+                    logger.warning(f"No results found for '{location}'")
+                    raise ValueError(f"Location '{location}' not found")
+                    
+        except Exception as e:
+            logger.error(f"Geocoding error for '{location}': {e}")
+            raise ValueError(f"Unable to find location '{location}'. Try using coordinates [lat, lon] instead.")
+    
+    raise ValueError("Invalid location format")
 
 def get_shade_for_coordinates(coords_list, roads_gdf):
     """
@@ -86,14 +153,23 @@ def get_shade_for_coordinates(coords_list, roads_gdf):
 
 @app.post("/route")
 async def get_shade_route(request: RouteRequest):
-    # Validate input coordinates
-    if not (-90 <= request.start[0] <= 90 and -180 <= request.start[1] <= 180 and
-            -90 <= request.end[0] <= 90 and -180 <= request.end[1] <= 180):
+    # Convert locations to coordinates if needed
+    try:
+        start_coords = await geocode_location(request.start)
+        end_coords = await geocode_location(request.end)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    
+    # Validate coordinates
+    if not (-90 <= start_coords[0] <= 90 and -180 <= start_coords[1] <= 180 and
+            -90 <= end_coords[0] <= 90 and -180 <= end_coords[1] <= 180):
         raise HTTPException(status_code=400, detail="Invalid coordinates")
+
+    logger.info(f"Route from {start_coords} to {end_coords}")
 
     # Call OSRM
     async with httpx.AsyncClient() as client:
-        osrm_url = f"http://router.project-osrm.org/route/v1/foot/{request.start[1]},{request.start[0]};{request.end[1]},{request.end[0]}?alternatives=3&geometries=polyline&annotations=true&overview=full"
+        osrm_url = f"http://router.project-osrm.org/route/v1/foot/{start_coords[1]},{start_coords[0]};{end_coords[1]},{end_coords[0]}?alternatives=3&geometries=polyline&annotations=true&overview=full"
         try:
             response = await client.get(osrm_url)
             response.raise_for_status()
