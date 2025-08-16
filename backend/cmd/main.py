@@ -8,6 +8,7 @@ import json
 import geopandas as gpd
 from shapely.geometry import Point, LineString
 from shapely.ops import nearest_points
+import time
 
 # Setup logger
 logger = logging.getLogger("shade_route")
@@ -83,32 +84,35 @@ async def geocode_location(location):
         
         # Try Nominatim for other locations
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=15.0) as client:
                 nominatim_url = "https://nominatim.openstreetmap.org/search"
                 params = {
                     "q": f"{location}, Taipei, Taiwan",
                     "format": "json",
                     "limit": 1,
                     "bounded": 1,
-                    "viewbox": "121.4,25.1,121.7,24.9"
+                    "viewbox": "121.3,25.3,121.8,24.8",  # Taipei bounding box
+                    "accept-language": "zh,en"  # Prefer Chinese, fallback to English
                 }
-                
                 headers = {
                     "User-Agent": "Shadower-Route-App/1.0"
                 }
+                
+                # Respect Nominatim rate limit (1 req/s)
+                time.sleep(1)
                 
                 response = await client.get(nominatim_url, params=params, headers=headers)
                 response.raise_for_status()
                 data = response.json()
                 
-                if data:
-                    lat = float(data[0]["lat"])
-                    lon = float(data[0]["lon"])
-                    logger.info(f"Geocoded '{location}' to [{lat}, {lon}]")
-                    return [lat, lon]
-                else:
+                if not data:
                     logger.warning(f"No results found for '{location}'")
-                    raise ValueError(f"Location '{location}' not found")
+                    raise HTTPException(status_code=404, detail=f"Location '{location}' not found")
+                
+                lat = float(data[0]["lat"])
+                lon = float(data[0]["lon"])
+                logger.info(f"Geocoded '{location}' to [{lat}, {lon}]")
+                return [lat, lon]
                     
         except Exception as e:
             logger.error(f"Geocoding error for '{location}': {e}")
